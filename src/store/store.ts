@@ -1,14 +1,14 @@
 import { configureStore } from "@reduxjs/toolkit";
-import moviesReducer from "../store/MovieSlice";
-import listsReducer from "../store/ListSlice";
-import listMoviesReducer from "../store/ListMovieSlice";
+import moviesReducer from "../features/movies/moviesSlice";
+import listsReducer from "../features/lists/listsSlice";
+import listMoviesReducer from "../features/lists/listMoviesSlice";
 
 export const store = configureStore({
-  reducer: {
-    movies: moviesReducer,
-    lists: listsReducer,
-    listMovies: listMoviesReducer,
-  },
+	reducer: {
+		movies: moviesReducer,
+		lists: listsReducer,
+		listMovies: listMoviesReducer,
+	},
 });
 
 export type RootState = ReturnType<typeof store.getState>;

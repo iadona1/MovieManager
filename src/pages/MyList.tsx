@@ -1,116 +1,151 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAppDispatch, useAppSelector } from "../store/hook";
-import { fetchLists } from "../store/ListSlice";
-
-const API_KEY = import.meta.env.VITE_TMDB_API_KEY as string;
-const SESSION_ID = import.meta.env.VITE_TMDB_SESSION_ID as string;
+import type { RootState } from "../store/store";
+import { deleteTMDBList } from "../api/tmdb";
+import { fetchLists } from "../features/lists/listsSlice";
+import LoadingState from "../components/LoadingState";
+import EmptyState from "../components/EmptyState";
 
 export default function MyListsPage() {
-  const dispatch = useAppDispatch();
-  const { data, loading, error } = useAppSelector((state) => state.lists);
-  const navigate = useNavigate();
+	const dispatch = useAppDispatch();
+	const { data, loading, error } = useAppSelector(
+		(state: RootState) => state.lists,
+	);
+	const navigate = useNavigate();
 
-  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+	const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+	const [deleting, setDeleting] = useState(false);
+	const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  async function handleDelete() {
-    if (!confirmDeleteId) return;
-    try {
-      setDeleting(true);
-      setDeleteError(null);
-      const res = await fetch(
-        `https://api.themoviedb.org/4/list/${confirmDeleteId}?api_key=${API_KEY}&session_id=${SESSION_ID}`,
-        { method: "DELETE", headers: { "Content-Type": "application/json;charset=utf-8" } }
-      );
-      if (!res.ok) throw new Error("Failed to delete list");
-      setConfirmDeleteId(null);
-      dispatch(fetchLists());
-    } catch (err: any) {
-      setDeleteError(err.message);
-    } finally {
-      setDeleting(false);
-    }
-  }
+	useEffect(() => {
+		if (!data && !loading) {
+			dispatch(fetchLists());
+		}
+	}, [data, loading, dispatch]);
 
-  if (loading) return <p>Loading your lists...</p>;
-  if (error) return <p>{error}</p>;
-  if (!data) return null;
+	async function handleDelete() {
+		if (!confirmDeleteId) return;
+		try {
+			setDeleting(true);
+			setDeleteError(null);
+			await deleteTMDBList(confirmDeleteId);
+			setConfirmDeleteId(null);
+			dispatch(fetchLists());
+		} catch (err: any) {
+			setDeleteError(err.message);
+		} finally {
+			setDeleting(false);
+		}
+	}
 
-  return (
-    <div>
-      <h1>Lists</h1>
-      <p>Total Lists: {data.total_results}</p>
+	if (loading) return <LoadingState message="Loading your lists..." />;
+	if (error)
+		return <EmptyState title="Unable to load lists" description={error} />;
+	if (!data)
+		return (
+			<EmptyState
+				title="No lists found"
+				description="Create a list to get started."
+			/>
+		);
 
-      <div style={{ display: "grid", gap: "16px" }}>
-        {data.results.map((list) => (
-          <div key={list.id} style={{ border: "1px solid #ccc", padding: "12px", borderRadius: "8px" }}>
-            <h3>{list.name}</h3>
-            <p>{list.description}</p>
-            <p>Language: {list.iso_639_1}</p>
-            <p>Items: {list.item_count}</p>
-            <button
-              onClick={() => navigate(`/lists/${list.id}`)}
-              style={{ marginTop: "8px", padding: "6px 12px", borderRadius: "4px", cursor: "pointer" }}
-            >
-              View List Details
-            </button>
-            <button
-              onClick={() => navigate(`/edit-list/${list.id}`)}
-              style={{ marginLeft: "8px", padding: "6px 12px", borderRadius: "4px", cursor: "pointer" }}
-            >
-              Change list details
-            </button>
-            <button
-              onClick={() => setConfirmDeleteId(list.id)}
-              style={{ marginLeft: "8px", padding: "6px 12px", borderRadius: "4px", cursor: "pointer", color: "white", backgroundColor: "red" }}
-            >
-              Delete
-            </button>
-          </div>
-        ))}
-      </div>
+	return (
+		<section className="page-panel">
+			<div className="panel-header">
+				<h1>Your Lists</h1>
+				<p>Manage your TMDB lists and quickly view or edit each one.</p>
+			</div>
 
-      <button
-        onClick={() => navigate("/")}
-        style={{ marginTop: "16px" }}
-      >
-        ← Back to Home
-      </button>
+			<div className="list-grid">
+				{data.results.map((list) => (
+					<article key={list.id} className="list-card">
+						<div>
+							<h3>{list.name}</h3>
+							<p>{list.description || "No description provided."}</p>
+							<p className="list-meta">
+								{list.item_count} items • {list.iso_639_1.toUpperCase()}
+							</p>
+							{/* mini preview */}
+							<div className="mini-preview">
+								{(data as any).recentlyAdded?.[list.id] ? (
+									((data as any).recentlyAdded[list.id] as any[]).map((m) => (
+										<img
+											key={m.id}
+											src={
+												m.poster_path
+													? `https://image.tmdb.org/t/p/w92${m.poster_path}`
+													: ""
+											}
+											alt={m.title}
+											className="mini-poster"
+										/>
+									))
+								) : list.poster_path ? (
+									<img
+										src={`https://image.tmdb.org/t/p/w92${list.poster_path}`}
+										className="mini-poster"
+										alt={list.name}
+									/>
+								) : null}
+							</div>
+						</div>
+						<div className="list-actions">
+							<button
+								className="button button-secondary"
+								onClick={() => navigate(`/lists/${list.id}`)}
+							>
+								View
+							</button>
+							<button
+								className="button button-secondary"
+								onClick={() => navigate(`/edit-list/${list.id}`)}
+							>
+								Edit
+							</button>
+							<button
+								className="button button-danger"
+								onClick={() => setConfirmDeleteId(list.id)}
+							>
+								Delete
+							</button>
+						</div>
+					</article>
+				))}
+			</div>
 
-      {confirmDeleteId && (
-        <div style={{
-          position: "fixed", top: 0, left: 0, width: "100%", height: "100%",
-          backgroundColor: "rgba(0,0,0,0.5)", display: "flex",
-          alignItems: "center", justifyContent: "center", zIndex: 1000,
-        }}>
-          <div style={{
-            backgroundColor: "white", padding: "32px", borderRadius: "8px",
-            maxWidth: "400px", width: "100%", textAlign: "center",
-          }}>
-            <h3>Delete List?</h3>
-            <p>Are you sure you want to delete this list? All saved movies will be lost and this cannot be undone.</p>
-            {deleteError && <p style={{ color: "red" }}>{deleteError}</p>}
-            <div style={{ display: "flex", gap: "12px", justifyContent: "center", marginTop: "16px" }}>
-              <button
-                onClick={handleDelete}
-                disabled={deleting}
-                style={{ padding: "8px 20px", backgroundColor: "red", color: "white", borderRadius: "4px", cursor: "pointer" }}
-              >
-                {deleting ? "Deleting..." : "Yes, Delete"}
-              </button>
-              <button
-                onClick={() => setConfirmDeleteId(null)}
-                disabled={deleting}
-                style={{ padding: "8px 20px", borderRadius: "4px", cursor: "pointer" }}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
+			<button className="button button-secondary" onClick={() => navigate(-1)}>
+				? Back to Home
+			</button>
+
+			{confirmDeleteId && (
+				<div className="modal-backdrop">
+					<div className="modal-panel">
+						<h3>Delete List?</h3>
+						<p>
+							Are you sure you want to delete this list? This action cannot be
+							undone.
+						</p>
+						{deleteError && <p className="alert alert-error">{deleteError}</p>}
+						<div className="modal-actions">
+							<button
+								className="button button-danger"
+								onClick={handleDelete}
+								disabled={deleting}
+							>
+								{deleting ? "Deleting..." : "Yes, delete"}
+							</button>
+							<button
+								className="button button-secondary"
+								onClick={() => setConfirmDeleteId(null)}
+								disabled={deleting}
+							>
+								Cancel
+							</button>
+						</div>
+					</div>
+				</div>
+			)}
+		</section>
+	);
 }

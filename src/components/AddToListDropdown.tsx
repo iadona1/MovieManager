@@ -1,62 +1,132 @@
-import { useState } from "react";
-import { addMovieToTMDBList } from "../utils/AddMovieToTMDBList";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import { addMovieToList } from "../api/tmdb";
+import { useAppDispatch } from "../store/hook";
+import {
+	addMovieOptimistic,
+	removeMovieOptimistic,
+} from "../features/lists/listMoviesSlice";
+import {
+	addMovieToListOptimistic,
+	removeMovieFromListOptimistic,
+	addRecentlyPreview,
+	removeRecentlyPreview,
+} from "../features/lists/listsSlice";
+import { useToasts } from "./ToastProvider";
 import type { ListResult } from "../types/listresult";
 
 interface Props {
-  movieId: number;
-  lists: ListResult | null;
+	movieId: number;
+	movie?: any;
+	lists: ListResult | null;
 }
 
-export default function AddToListDropdown({ movieId, lists }: Props) {
-  const [isOpen, setIsOpen] = useState(false);
+function useOutsideClick(
+	ref: MutableRefObject<HTMLDivElement | null>,
+	onClose: () => void,
+) {
+	useEffect(() => {
+		function handleClick(event: MouseEvent) {
+			if (ref.current && !ref.current.contains(event.target as Node)) {
+				onClose();
+			}
+		}
 
-  if (!lists) return null;
+		document.addEventListener("mousedown", handleClick);
+		return () => document.removeEventListener("mousedown", handleClick);
+	}, [ref, onClose]);
+}
 
-  const handleAdd = async (listId: number, listName: string) => {
-    try {
-      const result = await addMovieToTMDBList(listId, movieId);
+export default function AddToListDropdown({ movieId, movie, lists }: Props) {
+	const dispatch = useAppDispatch();
+	const [isOpen, setIsOpen] = useState(false);
+	const [isSaving, setIsSaving] = useState(false);
+	const [message, setMessage] = useState<string | null>(null);
+	const wrapperRef = useRef<HTMLDivElement>(null);
+	const { push } = useToasts();
 
-      if (result.success) {
-        alert(`Added to ${listName}`);
-      } else {
-        alert(result.status_message);
-      }
+	useOutsideClick(wrapperRef, () => setIsOpen(false));
 
-      setIsOpen(false);
-    } catch (error) {
-      console.error(error);
-      alert("Failed to add movie");
-    }
-  };
+	if (!lists) return null;
 
-  return (
-    <div style={{ position: "relative", display: "inline-block" }}>
-      <button onClick={() => setIsOpen(!isOpen)}>
-        Add to List ▼
-      </button>
+	const handleAdd = async (listId: number, listName: string) => {
+		// optimistic UI: show success immediately, roll back on failure
+		setIsSaving(true);
+		setMessage(`Adding to ${listName}...`);
 
-      {isOpen && (
-        <div
-          style={{
-            position: "absolute",
-            background: "white",
-            border: "1px solid #ccc",
-            padding: "5px",
-            zIndex: 10,
-          }}
-        >
-          {lists.results.map((list) => (
-            <div key={list.id}>
-              <button
-                style={{ display: "block", width: "100%" }}
-                onClick={() => handleAdd(list.id, list.name)}
-              >
-                {list.name}
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+		// optimistic update to currently viewed list detail
+		if (movie) {
+			dispatch(addMovieOptimistic({ listId, movie }));
+		}
+		// optimistic update to lists summary (counts/poster)
+		if (movie) {
+			dispatch(addMovieToListOptimistic({ listId, movie }));
+		}
+		if (movie) {
+			dispatch(addRecentlyPreview({ listId, movie }));
+		}
+
+		try {
+			setMessage(`Added to ${listName}`);
+			const result = await addMovieToList(listId, movieId);
+
+			if (!result.success) {
+				// rollback optimistic state
+				dispatch(removeMovieOptimistic({ listId, movieId }));
+				dispatch(removeMovieFromListOptimistic({ listId, movieId }));
+				dispatch(removeRecentlyPreview({ listId, movieId }));
+				setMessage(result.status_message || "Unable to add movie.");
+			}
+			// show undo toast that allows removing the optimistic add within 6s
+			push({
+				message: `Added "${movie?.title ?? ""}" to ${listName}`,
+				undoLabel: "Undo",
+				duration: 6000,
+				onUndo: () => {
+					dispatch(removeMovieOptimistic({ listId, movieId }));
+					dispatch(removeMovieFromListOptimistic({ listId, movieId }));
+					dispatch(removeRecentlyPreview({ listId, movieId }));
+				},
+			});
+		} catch (error) {
+			console.error(error);
+			// rollback optimistic state
+			dispatch(removeMovieOptimistic({ listId, movieId }));
+			dispatch(removeMovieFromListOptimistic({ listId, movieId }));
+			dispatch(removeRecentlyPreview({ listId, movieId }));
+			setMessage("Failed to add movie. Please try again.");
+		} finally {
+			setIsSaving(false);
+			setIsOpen(false);
+		}
+	};
+
+	return (
+		<div className="dropdown-wrapper" ref={wrapperRef}>
+			<button
+				type="button"
+				className="button button-secondary dropdown-toggle"
+				onClick={() => setIsOpen((state) => !state)}
+			>
+				Add to list
+			</button>
+
+			{isOpen && (
+				<div className="dropdown-menu">
+					{lists.results.map((list) => (
+						<button
+							key={list.id}
+							type="button"
+							className="dropdown-item"
+							onClick={() => handleAdd(list.id, list.name)}
+							disabled={isSaving}
+						>
+							{list.name}
+						</button>
+					))}
+				</div>
+			)}
+
+			{message && <p className="dropdown-message">{message}</p>}
+		</div>
+	);
 }
